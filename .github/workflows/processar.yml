@@ -1,0 +1,40 @@
+name: Processar fonte oficial do Abastecimento RJ
+on:
+  workflow_dispatch:
+    inputs:
+      kind:
+        type: choice
+        options: [pdf, xlsx]
+        required: true
+      period:
+        type: string
+        required: true
+      source_url:
+        type: string
+        required: true
+      previous_sha:
+        type: string
+        required: false
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: radar-rj-${{ inputs.kind }}-${{ inputs.period }}
+  cancel-in-progress: false
+jobs:
+  processar:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Extrair e devolver os registros verificados
+        env:
+          RADAR_KIND: ${{ inputs.kind }}
+          RADAR_PERIOD: ${{ inputs.period }}
+          RADAR_URL: ${{ inputs.source_url }}
+          RADAR_PREVIOUS: ${{ inputs.previous_sha }}
+          RADAR_RECEIVER: ${{ vars.RADAR_RECEIVER }}
+        run: bash rodada.sh
