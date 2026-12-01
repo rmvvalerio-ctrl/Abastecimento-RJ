@@ -3,7 +3,11 @@ const AUDIENCE = "abastecimento-rj-importacao";
 const MAX = 450000;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
-const decode64 = s => Uint8Array.from(atob(s.replaceAll("-", "+").replaceAll("_", "/")), x => x.charCodeAt(0));
+const decode64 = value => {
+  const normalized = value.replaceAll("-", "+").replaceAll("_", "/");
+  const padded = normalized.padEnd(Math.ceil(normalized.length / 4) * 4, "=");
+  return Uint8Array.from(atob(padded), character => character.charCodeAt(0));
+};
 const digest = async bytes => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), x => x.toString(16).padStart(2,"0")).join("");
 const reply = (data, status=200) => Response.json(data,{status,headers:{"cache-control":"no-store"}});
 let cached;
@@ -22,9 +26,20 @@ export async function authorized(token,env,{now=Date.now(),getKeys}={}) {
       (payload.nbf!==undefined&&(!Number.isFinite(payload.nbf)||payload.nbf>now/1000+30)))return false;
     const lookup=getKeys??(async ()=>{
       if(cached&&cached.expires>now)return cached.keys;
-      const r=await fetch(ISSUER+"/.well-known/jwks",{redirect:"error",signal:AbortSignal.timeout(4500)});
-      if(!r.ok)throw Error("JWKS");
-      const j=await r.json();
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 4500);
+      let j;
+      try {
+        const response = await fetch(ISSUER + "/.well-known/jwks", {
+          redirect: "manual",
+          signal: controller.signal,
+        });
+        if (!response.ok) throw Error("JWKS");
+        j = await response.json();
+        if (!Array.isArray(j.keys)) throw Error("JWKS inválido");
+      } finally {
+        clearTimeout(timeout);
+      }
       cached={keys:j.keys,expires:now+300000};
       return j.keys;
     });
